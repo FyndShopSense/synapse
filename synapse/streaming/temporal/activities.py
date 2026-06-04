@@ -1,0 +1,357 @@
+"""
+Temporal activities for streaming tasks.
+
+Supports two agent types:
+- Orchestrator agents: loaded directly to avoid circular imports
+- Single agents: loaded via AgentRegistry
+"""
+
+import json
+from typing import Any, Dict, Optional, Type
+
+from temporalio import activity
+
+from synapse.core.logging import get_logger
+from synapse.streaming.schemas import STREAM_TOKEN
+
+logger = get_logger(__name__)
+
+# Orchestrator mapping: agent_name/agent_type -> (module_path, class_name)
+# These are loaded directly to avoid circular imports with the registry
+ORCHESTRATORS = {
+    # By agent_name
+    "super_agent": ("synapse.ai_genetic.orchestrators.super_agent", "SuperAgent"),
+    "supervisor_agent": ("synapse.ai_genetic.orchestrators.super_agent", "SuperAgent"),
+    "unified_react_agent": ("synapse.ai_genetic.orchestrators.unified_react_agent", "UnifiedReactAgent"),
+    "ask_impetus": ("synapse.ai_genetic.orchestrators.unified_react_agent", "UnifiedReactAgent"),
+    # By agent_type
+    "super": ("synapse.ai_genetic.orchestrators.super_agent", "SuperAgent"),
+    "supervisor": ("synapse.ai_genetic.orchestrators.super_agent", "SuperAgent"),
+    "unified_react": ("synapse.ai_genetic.orchestrators.unified_react_agent", "UnifiedReactAgent"),
+    "orchestrator": ("synapse.ai_genetic.orchestrators.super_agent", "SuperAgent"),
+}
+
+
+def _load_orchestrator(name: str) -> Optional[Type]:
+    """
+    Load orchestrator class directly by name.
+
+    Returns None if not an orchestrator. Raises if the name is a known
+    orchestrator but the module/class cannot be imported.
+    """
+    if name not in ORCHESTRATORS:
+        logger.debug(f"'{name}' not in ORCHESTRATORS, available: {list(ORCHESTRATORS.keys())}")
+        return None
+
+    module_path, class_name = ORCHESTRATORS[name]
+
+    try:
+        import importlib
+        module = importlib.import_module(module_path)
+        cls = getattr(module, class_name)
+        logger.info(f"Loaded orchestrator {class_name} from {module_path}")
+        return cls
+    except Exception as e:
+        import traceback
+        message = (
+            f"Failed to load orchestrator '{name}' from {module_path}.{class_name}: {e}"
+        )
+        logger.error(f"{message}\nTraceback: {traceback.format_exc()}")
+        raise RuntimeError(message) from e
+
+
+@activity.defn(name="run_streaming_task")
+async def run_streaming_task(
+    task_id: str,
+    query: str,
+    user_data_dict: dict,
+    product: str,
+    thread_id: str,
+    user_message_id: str,
+    model: str,
+    agent_name: str = None,
+    agent_type: str = "super",
+    metadata: dict = None,
+    openai_api_key: str = None,
+    redis_url: str = None,
+    database_url: str = None,
+) -> Dict[str, Any]:
+    """
+    Execute streaming task activity.
+
+    Agent selection based on agent_type:
+    - "super"/"supervisor"/"orchestrator": Uses SuperAgent directly (avoids circular imports)
+    - Other types: Uses AgentRegistry to find single agents
+
+    Args:
+        task_id: Unique task identifier
+        query: User's query message
+        user_data_dict: User data dictionary
+        product: Product type
+        thread_id: Thread UUID (as string)
+        user_message_id: User message UUID (as string)
+        model: Model name (e.g., "gpt-4o")
+        agent_name: Optional specific agent name (overrides agent_type)
+        agent_type: Agent type - "super" for orchestrator, others for single agents
+        metadata: Optional metadata dict
+        openai_api_key: OpenAI API key
+        redis_url: Redis connection URL
+        database_url: Database connection URL
+
+    Returns:
+        Dict with task completion status
+    """
+    import uuid
+    import redis.asyncio as redis
+
+    from synapse.streaming.utils import AssistantMessageBuffer
+    from synapse.streaming.schemas import StreamEvent, StreamEventType
+    from synapse.chat.models import SynapseTaskStatus as TaskStatus
+
+    # Determine which orchestrator/agent to use
+    # Priority: agent_name > agent_type
+    lookup_key = agent_name or agent_type
+    orchestrator_class = _load_orchestrator(lookup_key)
+
+    logger.info(
+        f"Starting activity for task {task_id}",
+        agent_type=agent_type,
+        agent_name=agent_name,
+        is_orchestrator=orchestrator_class is not None,
+    )
+
+    redis_client = redis.from_url(redis_url, decode_responses=False)
+    redis_stream_key = f"stream:task:{task_id}"
+    message_buffer = AssistantMessageBuffer()
+
+    try:
+        # Set task status to pending
+        await redis_client.set(f"task_status:{task_id}", TaskStatus.PENDING.value)
+
+        # Build agent config
+        agent_config = {
+            "model_name": model,
+            "openai_api_key": openai_api_key,
+            "stream_config": {
+                "configurable": {
+                    "thread_id": thread_id,
+                    "user_id": user_data_dict.get("user_id"),
+                },
+                "recursion_limit": 40,
+            },
+            "request_id": task_id,
+        }
+
+        # Prepare messages
+        messages = [{"role": "user", "content": query}]
+        chunk_count = 0
+
+        if orchestrator_class:
+            # Use orchestrator directly (avoids circular import issues)
+            logger.info(f"Using orchestrator {orchestrator_class.__name__} for task {task_id}")
+
+            agent = orchestrator_class(config=agent_config)
+            await agent.create_agent()
+
+            async for event in agent.run({"messages": messages}):
+                event_json = event if isinstance(event, dict) else json.loads(event)
+                message_buffer.process_event(event_json)
+
+                event_str = json.dumps(event_json) if isinstance(event_json, dict) else event
+                formatted_chunk = f"{STREAM_TOKEN}: {event_str}"
+                await redis_client.xadd(
+                    redis_stream_key,
+                    fields={"chunk": formatted_chunk},
+                    maxlen=10000,
+                )
+                chunk_count += 1
+        else:
+            # Use AgentRegistry for single agents
+            from synapse.streaming.agent_runner import AgentRunner, AgentRegistry
+
+            # Load registry (single agents only, no orchestrators)
+            AgentRegistry._ai_genetic_registry = None
+            AgentRegistry._ai_genetic_available = None
+            AgentRegistry.ensure_loaded()
+
+            # Determine agent name
+            actual_agent_name = agent_name
+            if not actual_agent_name:
+                agent_type_mapping = {
+                    "unified_react": "utility_agent",
+                    "conversational": "utility_agent",
+                    "analytics": "utility_agent",
+                }
+                actual_agent_name = agent_type_mapping.get(agent_type, "utility_agent")
+
+            logger.info(f"Using single agent '{actual_agent_name}' for task {task_id}")
+
+            runner = AgentRunner(config=agent_config)
+
+            async for event in runner.run_agent(actual_agent_name, messages):
+                event_json = event if isinstance(event, dict) else json.loads(event)
+                message_buffer.process_event(event_json)
+
+                event_str = json.dumps(event_json) if isinstance(event_json, dict) else event
+                formatted_chunk = f"{STREAM_TOKEN}: {event_str}"
+                await redis_client.xadd(
+                    redis_stream_key,
+                    fields={"chunk": formatted_chunk},
+                    maxlen=10000,
+                )
+                chunk_count += 1
+
+        # Push consolidated data event
+        consolidated_data_event = {
+            "type": StreamEventType.CONSOLIDATED_DATA.value,
+            "content": message_buffer.consolidated_data,
+        }
+        formatted_consolidated_event = f"{STREAM_TOKEN}: {json.dumps(consolidated_data_event)}"
+        await redis_client.xadd(
+            redis_stream_key,
+            fields={"chunk": formatted_consolidated_event},
+            maxlen=10000,
+        )
+
+        logger.info(f"Task {task_id} completed streaming {chunk_count} chunks")
+
+        # Create assistant message with buffer content
+        try:
+            from synapse.core.database import ConnectionHandler
+            from synapse.core.config import SynapseConfig
+            from synapse.chat.services import ThreadService
+            from synapse.chat.schemas import CreateMessageRequest
+
+            config = SynapseConfig({"database_url": database_url})
+            async with ConnectionHandler(config) as conn:
+                thread_service = ThreadService(conn)
+
+                create_message_request = CreateMessageRequest(
+                    role="assistant",
+                    content=message_buffer.get_json_content(),
+                    product=product,
+                    thread_uuid=uuid.UUID(thread_id),
+                    parent_message_id=uuid.UUID(user_message_id),
+                )
+
+                assistant_message = await thread_service.create_thread_message(
+                    create_message_request=create_message_request,
+                    user_id=str(user_data_dict.get("user_id")) if user_data_dict.get("user_id") else None,
+                )
+
+                logger.info(
+                    "Assistant message created",
+                    message_id=str(assistant_message.id),
+                    thread_id=thread_id,
+                )
+
+                # Push AI_MESSAGE_CREATED event
+                ai_message_event = {
+                    "type": StreamEventType.AI_MESSAGE_CREATED.value,
+                    "content": str(assistant_message.id),
+                }
+                formatted_ai_event = f"{STREAM_TOKEN}: {json.dumps(ai_message_event)}"
+                await redis_client.xadd(
+                    redis_stream_key,
+                    fields={"chunk": formatted_ai_event},
+                    maxlen=10000,
+                )
+
+        except Exception as e:
+            logger.error("Failed to create assistant message", error=str(e))
+
+        # Push stream_end event
+        stream_end_event = {
+            "type": StreamEventType.STREAM_END.value,
+            "content": "",
+        }
+        formatted_end_event = f"{STREAM_TOKEN}: {json.dumps(stream_end_event)}"
+        await redis_client.xadd(
+            redis_stream_key,
+            fields={"chunk": formatted_end_event},
+            maxlen=10000,
+        )
+
+        # Update task status in Redis
+        await redis_client.set(f"task_status:{task_id}", TaskStatus.COMPLETED.value)
+
+        # Update task status in database
+        try:
+            from synapse.chat.dao import TaskDAO
+            config = SynapseConfig({"database_url": database_url})
+            async with ConnectionHandler(config) as conn:
+                task_dao = TaskDAO(session=conn.session)
+                await task_dao.update_task_status(uuid.UUID(task_id), TaskStatus.COMPLETED)
+        except Exception as db_err:
+            logger.error(f"Failed to update task status in DB: {db_err}")
+
+        logger.info(f"Task {task_id} marked as COMPLETED")
+
+        return {
+            "task_id": task_id,
+            "status": TaskStatus.COMPLETED.value,
+            "chunk_count": chunk_count,
+        }
+
+    except Exception as e:
+        logger.error(f"Error in run_streaming_task for task {task_id}: {str(e)}")
+
+        # Update task status to failed in Redis
+        try:
+            await redis_client.set(f"task_status:{task_id}", TaskStatus.FAILED.value)
+        except Exception:
+            pass
+
+        # Update task status to failed in database
+        try:
+            from synapse.chat.dao import TaskDAO
+            config = SynapseConfig({"database_url": database_url})
+            async with ConnectionHandler(config) as conn:
+                task_dao = TaskDAO(session=conn.session)
+                await task_dao.update_task_status(uuid.UUID(task_id), TaskStatus.FAILED)
+        except Exception:
+            pass
+
+        # Push error event
+        try:
+            error_event = {
+                "type": StreamEventType.ERROR.value,
+                "content": str(e),
+            }
+            formatted_error = f"{STREAM_TOKEN}: {json.dumps(error_event)}"
+            await redis_client.xadd(
+                redis_stream_key,
+                fields={"chunk": formatted_error},
+                maxlen=10000,
+            )
+
+            # Push stream_end
+            stream_end_event = {
+                "type": StreamEventType.STREAM_END.value,
+                "content": "",
+            }
+            formatted_end = f"{STREAM_TOKEN}: {json.dumps(stream_end_event)}"
+            await redis_client.xadd(
+                redis_stream_key,
+                fields={"chunk": formatted_end},
+                maxlen=10000,
+            )
+        except Exception:
+            pass
+
+        raise
+
+    finally:
+        # Set expiration on Redis keys
+        timeout_seconds = 300
+        try:
+            await redis_client.expire(f"task_status:{task_id}", timeout_seconds)
+            await redis_client.expire(redis_stream_key, timeout_seconds)
+        except Exception:
+            pass
+
+        # Close Redis connection
+        try:
+            await redis_client.aclose()
+        except Exception:
+            pass
