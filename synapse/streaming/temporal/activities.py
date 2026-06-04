@@ -69,10 +69,14 @@ async def run_streaming_task(
     thread_id: str,
     user_message_id: str,
     model: str,
+    model_provider: str = None,
     agent_name: str = None,
     agent_type: str = "super",
     metadata: dict = None,
     openai_api_key: str = None,
+    anthropic_api_key: str = None,
+    gcp_project_id: str = None,
+    cloud_ml_region: str = None,
     redis_url: str = None,
     database_url: str = None,
 ) -> Dict[str, Any]:
@@ -128,10 +132,14 @@ async def run_streaming_task(
         # Set task status to pending
         await redis_client.set(f"task_status:{task_id}", TaskStatus.PENDING.value)
 
-        # Build agent config
+        # Build agent config with all model provider credentials
         agent_config = {
             "model_name": model,
+            "model_provider": model_provider,
             "openai_api_key": openai_api_key,
+            "anthropic_api_key": anthropic_api_key,
+            "gcp_project_id": gcp_project_id,
+            "cloud_ml_region": cloud_ml_region,
             "stream_config": {
                 "configurable": {
                     "thread_id": thread_id,

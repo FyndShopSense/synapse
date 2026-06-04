@@ -78,7 +78,10 @@ class UnifiedReactAgent(BaseAgent):
         super().__init__(self.name, self.description, system_prompt, config)
 
         self.model_manager = ModelManager(**self.config_obj.config)
-        self.model = model if model else self.model_manager.get_model(model_name=self.config_obj.get("model_name"))
+        self.model = model if model else self.model_manager.get_model(
+            model_name=self.config_obj.get("model_name"),
+            provider=self.config_obj.get("model_provider"),
+        )
         self.message_trimmer = MessageTrimmer(self.config_obj)
 
     def _build_system_prompt(self) -> Template:

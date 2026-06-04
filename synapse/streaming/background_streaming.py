@@ -84,6 +84,9 @@ class BackgroundStreamingService:
         self.temporal_namespace = config.get("temporal_namespace", "default")
         self.task_queue = config.get("task_queue", "streaming-tasks")
         self.openai_api_key = config.get("openai_api_key")
+        self.anthropic_api_key = config.get("anthropic_api_key")
+        self.gcp_project_id = config.get("gcp_project_id")
+        self.cloud_ml_region = config.get("cloud_ml_region")
         self.database_url = config.get("database_url")
         self.stream_timeout = config.get("stream_timeout", self.DEFAULT_STREAM_TIMEOUT)
 
@@ -170,10 +173,14 @@ class BackgroundStreamingService:
                 thread_id=thread_id,
                 user_message_id=user_message_id,
                 model=question.model or "gpt-4o-mini",
+                model_provider=question.model_provider,
                 agent_name=question.agent_name,
                 agent_type=question.agent_type or "super",
                 metadata=question.metadata,
                 openai_api_key=self.openai_api_key,
+                anthropic_api_key=self.anthropic_api_key,
+                gcp_project_id=self.gcp_project_id,
+                cloud_ml_region=self.cloud_ml_region,
                 redis_url=self.redis_url,
                 database_url=self.database_url,
             )

@@ -66,7 +66,8 @@ class SuperAgent(BaseAgent):
         self.model = model
         if model is None and self.model_manager:
             self.model = self.model_manager.get_model(
-                model_name=self.config_obj.get("model_name")
+                model_name=self.config_obj.get("model_name"),
+                provider=self.config_obj.get("model_provider"),
             )
 
     def _build_system_prompt(self) -> str:

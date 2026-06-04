@@ -182,6 +182,17 @@ class SynapseConfig:
         """Get Anthropic API key."""
         return self.config.get("anthropic_api_key")
 
+    # GCP / Vertex AI
+    @property
+    def gcp_project_id(self) -> Optional[str]:
+        """Get GCP project ID for Vertex AI."""
+        return self.config.get("gcp_project_id")
+
+    @property
+    def cloud_ml_region(self) -> Optional[str]:
+        """Get Cloud ML region for Vertex AI."""
+        return self.config.get("cloud_ml_region")
+
     # Generic accessors
     def get(self, key: str, default: Any = None) -> Any:
         """Get a configuration value."""
@@ -275,6 +286,8 @@ def create_config(
     model_name: Optional[str] = None,
     openai_api_key: Optional[str] = None,
     anthropic_api_key: Optional[str] = None,
+    gcp_project_id: Optional[str] = None,
+    cloud_ml_region: Optional[str] = None,
     request_id: Optional[str] = None,
     logging_config: Optional[Dict[str, Any]] = None,
     **kwargs
@@ -291,6 +304,8 @@ def create_config(
         model_name: Name of the model to use
         openai_api_key: OpenAI API key
         anthropic_api_key: Anthropic API key
+        gcp_project_id: GCP project ID for Vertex AI
+        cloud_ml_region: Cloud ML region for Vertex AI
         request_id: Optional request ID for tracking
         logging_config: Optional logging configuration
         **kwargs: Additional configuration options
@@ -323,6 +338,10 @@ def create_config(
         config["openai_api_key"] = openai_api_key
     if anthropic_api_key:
         config["anthropic_api_key"] = anthropic_api_key
+    if gcp_project_id:
+        config["gcp_project_id"] = gcp_project_id
+    if cloud_ml_region:
+        config["cloud_ml_region"] = cloud_ml_region
     if request_id:
         config["request_id"] = request_id
     if logging_config:

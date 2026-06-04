@@ -146,10 +146,14 @@ class StreamingWorkflowClient:
         thread_id: str,
         user_message_id: str,
         model: str,
+        model_provider: str = None,
         agent_name: str = None,
         agent_type: str = "super",
         metadata: dict = None,
         openai_api_key: str = None,
+        anthropic_api_key: str = None,
+        gcp_project_id: str = None,
+        cloud_ml_region: str = None,
         redis_url: str = None,
         database_url: str = None,
     ) -> str:
@@ -164,10 +168,14 @@ class StreamingWorkflowClient:
             thread_id: Thread UUID (as string)
             user_message_id: User message UUID (as string)
             model: Model name
+            model_provider: Model provider ("openai", "anthropic", "anthropic-vertex")
             agent_name: Optional agent name
             agent_type: Agent type (super or unified_react)
             metadata: Optional metadata
             openai_api_key: OpenAI API key
+            anthropic_api_key: Anthropic API key
+            gcp_project_id: GCP project ID for Vertex AI
+            cloud_ml_region: Cloud ML region for Vertex AI
             redis_url: Redis connection URL
             database_url: Database connection URL
 
@@ -185,10 +193,14 @@ class StreamingWorkflowClient:
             "thread_id": thread_id,
             "user_message_id": user_message_id,
             "model": model,
+            "model_provider": model_provider,
             "agent_name": agent_name,
             "agent_type": agent_type,
             "metadata": metadata or {},
             "openai_api_key": openai_api_key,
+            "anthropic_api_key": anthropic_api_key,
+            "gcp_project_id": gcp_project_id,
+            "cloud_ml_region": cloud_ml_region,
             "redis_url": redis_url,
             "database_url": database_url,
         }

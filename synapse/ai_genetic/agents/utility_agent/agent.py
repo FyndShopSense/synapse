@@ -75,7 +75,8 @@ class UtilityAgent(BaseAgent):
         self.model = model
         if model is None and self.model_manager:
             self.model = self.model_manager.get_model(
-                model_name=self.config.get("model_name", "gpt-4o")
+                model_name=self.config.get("model_name", "gpt-4o"),
+                provider=self.config.get("model_provider"),
             )
 
     async def list_tools(self) -> List[BaseTool]:

@@ -34,6 +34,11 @@ class QuestionSchema(BaseModel):
 
     message: str = Field(..., description="User message content")
     model: Optional[str] = Field(None, description="Model to use for generation")
+    model_provider: Optional[str] = Field(
+        None,
+        description="Model provider: 'openai', 'anthropic', 'anthropic-vertex'. "
+                    "Required for new/unknown models. Auto-detected for known models."
+    )
     product: str = Field(..., description="Product identifier")
     thread_id: Optional[str] = Field(None, description="Existing thread ID")
     agent_type: str = Field("conversational", description="Type of agent (analytics/conversational)")

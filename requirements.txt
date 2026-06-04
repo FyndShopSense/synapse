@@ -46,7 +46,7 @@ duckduckgo-search>=6.0
 e2b-code-interpreter>=0.0.11
 
 # Optional: Google Vertex AI support (for Claude on Vertex)
-# langchain-google-vertexai>=1.0
+langchain-google-vertexai>=1.0
 
 # Optional: WeasyPrint for file_generator_agent (requires system deps: gobject, pango, cairo)
 # weasyprint>=60.0

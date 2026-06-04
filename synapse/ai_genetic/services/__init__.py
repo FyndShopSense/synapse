@@ -1,8 +1,9 @@
-from .model_manager import ModelManager, get_openai_model, get_model
+from .model_manager import ModelManager, ModelProvider, get_openai_model, get_model
 from .duckduckgo_service import DuckDuckGoSearcher, WebContentFetcher
 
 __all__ = [
     "ModelManager",
+    "ModelProvider",
     "get_openai_model",
     "get_model",
     "DuckDuckGoSearcher",
