@@ -27,7 +27,6 @@ pip install git+https://github.com/FyndShopSense/synapse.git
 
 # Specific branch or tag
 pip install git+ssh://git@github.com/FyndShopSense/synapse.git@main
-pip install git+ssh://git@github.com/FyndShopSense/synapse.git@v0.1.0
 ```
 
 Or with Poetry:
