@@ -101,8 +101,11 @@ class MoodboardAgent(BaseAgent):
         """List tools available to this agent.
 
         Returns:
-            List containing generate and edit moodboard tools.
+            List containing generate and edit moodboard tools, plus MCP tools.
         """
+        tools = []
+
+        # Core moodboard tools
         generate_tool = await create_generate_moodboard_tool(
             config=self.config,
             thread_meta=self.thread_meta,
@@ -111,8 +114,13 @@ class MoodboardAgent(BaseAgent):
             config=self.config,
             thread_meta=self.thread_meta,
         )
+        tools.extend([generate_tool, edit_tool])
 
-        return [generate_tool, edit_tool]
+        # MCP tools (if configured)
+        mcp_tools = await self.get_mcp_tools()
+        tools.extend(mcp_tools)
+
+        return tools
 
     async def get_tools_dict(self) -> Dict[str, Any]:
         """Get tools as a dictionary for response handling.

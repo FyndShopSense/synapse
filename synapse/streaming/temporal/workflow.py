@@ -68,6 +68,8 @@ class StreamingTaskWorkflow:
                     task_data["user_message_id"],
                     task_data["model"],
                     task_data.get("model_provider"),
+                    task_data.get("direct_llm", False),
+                    task_data.get("mcp_configs"),
                     task_data.get("agent_name"),
                     task_data.get("agent_type", "super"),
                     task_data.get("metadata", {}),

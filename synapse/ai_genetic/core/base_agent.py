@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from string import Template
-from typing import Union, AsyncGenerator, Any
+from typing import Union, AsyncGenerator, Any, List
 
 from langchain_core.tools import BaseTool
 
@@ -35,6 +35,22 @@ class BaseAgent(ABC):
         auto_configure_logging(self.config_obj)
 
         self.logger = get_logger(f"ai_genetic.{self.name}")
+
+        # Initialize MCP service if mcp_configs provided
+        self._mcp_service = None
+        if self.config.get("mcp_configs"):
+            from synapse.ai_genetic.services import MCPService
+            self._mcp_service = MCPService(self.config.get("mcp_configs"))
+
+    async def get_mcp_tools(self) -> List[BaseTool]:
+        """Get MCP tools if mcp_configs were provided.
+
+        Returns:
+            List of MCP tools, or empty list if no MCP service.
+        """
+        if self._mcp_service and self._mcp_service.is_available():
+            return await self._mcp_service.get_tools()
+        return []
 
     async def run(self, data: dict) -> AsyncGenerator:
         # logging and monitoring

@@ -81,9 +81,18 @@ class UtilityAgent(BaseAgent):
 
     async def list_tools(self) -> List[BaseTool]:
         """List tools available to this agent."""
+        tools = []
+
+        # Core tools
         calculator = await create_calculator_tool()
         weather = await create_weather_tool()
-        return [calculator, weather]
+        tools.extend([calculator, weather])
+
+        # MCP tools (if configured)
+        mcp_tools = await self.get_mcp_tools()
+        tools.extend(mcp_tools)
+
+        return tools
 
     async def get_tools_dict(self) -> Dict[str, Any]:
         """Get tools as a dictionary for response handling."""

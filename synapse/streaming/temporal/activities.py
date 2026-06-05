@@ -70,6 +70,8 @@ async def run_streaming_task(
     user_message_id: str,
     model: str,
     model_provider: str = None,
+    direct_llm: bool = False,
+    mcp_configs: dict = None,
     agent_name: str = None,
     agent_type: str = "super",
     metadata: dict = None,
@@ -83,6 +85,10 @@ async def run_streaming_task(
     """
     Execute streaming task activity.
 
+    Modes:
+    - direct_llm=True: Call LLM directly without agent orchestration
+    - direct_llm=False: Use agent (orchestrator or single agent)
+
     Agent selection based on agent_type:
     - "super"/"supervisor"/"orchestrator": Uses SuperAgent directly (avoids circular imports)
     - Other types: Uses AgentRegistry to find single agents
@@ -95,10 +101,16 @@ async def run_streaming_task(
         thread_id: Thread UUID (as string)
         user_message_id: User message UUID (as string)
         model: Model name (e.g., "gpt-4o")
+        model_provider: Model provider ("openai", "anthropic", "anthropic-vertex")
+        direct_llm: If True, call LLM directly without agent
+        mcp_configs: MCP server configs for langchain_mcp_adapters
         agent_name: Optional specific agent name (overrides agent_type)
         agent_type: Agent type - "super" for orchestrator, others for single agents
         metadata: Optional metadata dict
         openai_api_key: OpenAI API key
+        anthropic_api_key: Anthropic API key
+        gcp_project_id: GCP project ID for Vertex AI
+        cloud_ml_region: Cloud ML region for Vertex AI
         redis_url: Redis connection URL
         database_url: Database connection URL
 
@@ -112,13 +124,15 @@ async def run_streaming_task(
     from synapse.streaming.schemas import StreamEvent, StreamEventType
     from synapse.chat.models import SynapseTaskStatus as TaskStatus
 
-    # Determine which orchestrator/agent to use
-    # Priority: agent_name > agent_type
-    lookup_key = agent_name or agent_type
-    orchestrator_class = _load_orchestrator(lookup_key)
+    # Determine which orchestrator/agent to use (only if not direct_llm)
+    orchestrator_class = None
+    if not direct_llm:
+        lookup_key = agent_name or agent_type
+        orchestrator_class = _load_orchestrator(lookup_key)
 
     logger.info(
         f"Starting activity for task {task_id}",
+        direct_llm=direct_llm,
         agent_type=agent_type,
         agent_name=agent_name,
         is_orchestrator=orchestrator_class is not None,
@@ -132,29 +146,72 @@ async def run_streaming_task(
         # Set task status to pending
         await redis_client.set(f"task_status:{task_id}", TaskStatus.PENDING.value)
 
-        # Build agent config with all model provider credentials
-        agent_config = {
+        # Build config with all model provider credentials
+        model_config = {
             "model_name": model,
             "model_provider": model_provider,
             "openai_api_key": openai_api_key,
             "anthropic_api_key": anthropic_api_key,
             "gcp_project_id": gcp_project_id,
             "cloud_ml_region": cloud_ml_region,
-            "stream_config": {
-                "configurable": {
-                    "thread_id": thread_id,
-                    "user_id": user_data_dict.get("user_id"),
-                },
-                "recursion_limit": 40,
-            },
-            "request_id": task_id,
         }
 
         # Prepare messages
         messages = [{"role": "user", "content": query}]
         chunk_count = 0
 
-        if orchestrator_class:
+        if direct_llm:
+            # Direct LLM mode - call model directly without agent
+            logger.info(f"Using direct LLM mode for task {task_id}")
+
+            from synapse.ai_genetic.services import ModelManager
+            from langchain_core.messages import HumanMessage
+
+            manager = ModelManager(**model_config)
+            llm = manager.get_model(model, provider=model_provider)
+
+            # Stream directly from LLM
+            full_content = ""
+            async for chunk in llm.astream([HumanMessage(content=query)]):
+                if hasattr(chunk, 'content') and chunk.content:
+                    content = chunk.content
+                    full_content += content
+
+                    # Format as supervisor_streaming event (no agent tag in direct_llm mode)
+                    event_json = {
+                        "message": {},
+                        "name": "direct_llm",
+                        "type": StreamEventType.SUPERVISOR_STREAMING.value,
+                        "content": content,
+                        "detail": {},
+                    }
+                    message_buffer.process_event(event_json)
+
+                    formatted_chunk = f"{STREAM_TOKEN}: {json.dumps(event_json)}"
+                    await redis_client.xadd(
+                        redis_stream_key,
+                        fields={"chunk": formatted_chunk},
+                        maxlen=10000,
+                    )
+                    chunk_count += 1
+
+            # Store full content for message creation
+            message_buffer.full_content = full_content
+
+        elif orchestrator_class:
+            # Build full agent config
+            agent_config = {
+                **model_config,
+                "stream_config": {
+                    "configurable": {
+                        "thread_id": thread_id,
+                        "user_id": user_data_dict.get("user_id"),
+                    },
+                    "recursion_limit": 40,
+                },
+                "request_id": task_id,
+                "mcp_configs": mcp_configs,
+            }
             # Use orchestrator directly (avoids circular import issues)
             logger.info(f"Using orchestrator {orchestrator_class.__name__} for task {task_id}")
 
@@ -176,6 +233,20 @@ async def run_streaming_task(
         else:
             # Use AgentRegistry for single agents
             from synapse.streaming.agent_runner import AgentRunner, AgentRegistry
+
+            # Build full agent config
+            agent_config = {
+                **model_config,
+                "stream_config": {
+                    "configurable": {
+                        "thread_id": thread_id,
+                        "user_id": user_data_dict.get("user_id"),
+                    },
+                    "recursion_limit": 40,
+                },
+                "request_id": task_id,
+                "mcp_configs": mcp_configs,
+            }
 
             # Load registry (single agents only, no orchestrators)
             AgentRegistry._ai_genetic_registry = None

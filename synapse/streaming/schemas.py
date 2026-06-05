@@ -39,6 +39,18 @@ class QuestionSchema(BaseModel):
         description="Model provider: 'openai', 'anthropic', 'anthropic-vertex'. "
                     "Required for new/unknown models. Auto-detected for known models."
     )
+    direct_llm: bool = Field(
+        False,
+        description="If True, bypass agents and call LLM directly. "
+                    "Simpler path without tools or agent orchestration."
+    )
+    mcp_configs: Optional[Dict[str, Any]] = Field(
+        None,
+        description="MCP server configs for langchain_mcp_adapters. "
+                    "Format: {'server_name': {'transport': 'streamable_http', 'url': '...'}}. "
+                    "Example for Zapier: {'zapier': {'transport': 'streamable_http', "
+                    "'url': 'https://mcp.zapier.com/api/v1/connect?token=YOUR_TOKEN'}}",
+    )
     product: str = Field(..., description="Product identifier")
     thread_id: Optional[str] = Field(None, description="Existing thread ID")
     agent_type: str = Field("conversational", description="Type of agent (analytics/conversational)")

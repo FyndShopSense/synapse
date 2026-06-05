@@ -124,14 +124,26 @@ class ResponseHandler:
                 registry = self.tools.get(event["name"])
                 self.run_id_tool_name_mapping.update({event['run_id']: event['name']})
 
+            params = event.get("data", {}).get("input", {})
+
             if registry:
                 response_format = registry.get("response_format", {}).copy()
                 response_format["type"] = "agentUsed" if is_agent else "toolStart"
-                params = event.get("data", {}).get("input", {})
 
                 # Apply dictionary-based substitution
                 response_format = self._substitute_dict_values(response_format, params)
                 response_format.update({"run_id": event.get("run_id")})
+                return json.dumps(response_format)
+            else:
+                # Fallback for unregistered tools (e.g., MCP tools)
+                tool_name = event.get("name", "unknown_tool")
+                response_format = {
+                    "type": "toolStart",
+                    "name": tool_name,
+                    "message": {"text": f"Using {tool_name}"},
+                    "detail": params,
+                    "run_id": event.get("run_id"),
+                }
                 return json.dumps(response_format)
 
         if kind == "on_tool_end":
@@ -195,6 +207,31 @@ class ResponseHandler:
                     response_format.update({
                         "content": content
                     })
+                    return json.dumps(response_format)
+                else:
+                    # Fallback for unregistered tools (e.g., MCP tools)
+                    output = event.get("data", {}).get("output")
+                    content = None
+                    if output:
+                        if hasattr(output, 'artifact') and output.artifact is not None:
+                            if isinstance(output.artifact, (dict, list)):
+                                content = json.dumps(output.artifact)
+                            else:
+                                content = str(output.artifact)
+                        elif hasattr(output, 'content'):
+                            if isinstance(output.content, (dict, list)):
+                                content = json.dumps(output.content)
+                            else:
+                                content = str(output.content)
+
+                    response_format = {
+                        "type": "toolUsed",
+                        "name": tool_name or "unknown_tool",
+                        "message": {"text": f"Completed {tool_name or 'tool'}"},
+                        "detail": {"result": content},
+                        "call_id": output.tool_call_id if output else None,
+                        "run_id": event.get("run_id"),
+                    }
                     return json.dumps(response_format)
         return None
 

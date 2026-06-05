@@ -174,6 +174,8 @@ class BackgroundStreamingService:
                 user_message_id=user_message_id,
                 model=question.model or "gpt-4o-mini",
                 model_provider=question.model_provider,
+                direct_llm=question.direct_llm,
+                mcp_configs=question.mcp_configs,
                 agent_name=question.agent_name,
                 agent_type=question.agent_type or "super",
                 metadata=question.metadata,

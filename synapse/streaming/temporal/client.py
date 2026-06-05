@@ -147,6 +147,8 @@ class StreamingWorkflowClient:
         user_message_id: str,
         model: str,
         model_provider: str = None,
+        direct_llm: bool = False,
+        mcp_configs: dict = None,
         agent_name: str = None,
         agent_type: str = "super",
         metadata: dict = None,
@@ -169,6 +171,8 @@ class StreamingWorkflowClient:
             user_message_id: User message UUID (as string)
             model: Model name
             model_provider: Model provider ("openai", "anthropic", "anthropic-vertex")
+            direct_llm: If True, call LLM directly without agent
+            mcp_configs: MCP server configs for langchain_mcp_adapters
             agent_name: Optional agent name
             agent_type: Agent type (super or unified_react)
             metadata: Optional metadata
@@ -194,6 +198,8 @@ class StreamingWorkflowClient:
             "user_message_id": user_message_id,
             "model": model,
             "model_provider": model_provider,
+            "direct_llm": direct_llm,
+            "mcp_configs": mcp_configs,
             "agent_name": agent_name,
             "agent_type": agent_type,
             "metadata": metadata or {},
