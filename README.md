@@ -2,8 +2,11 @@
 
 A plug-and-play AI chat service library with thread management, multi-provider LLM support, and streaming capabilities.
 
+**Framework Agnostic** - Works with FastAPI, Flask, Django, Starlette, or any Python async framework.
+
 ## Features
 
+- **Framework Agnostic** - No web framework dependencies, use with any Python app
 - **Multiple Streaming Modes** - Direct (in-process) or Background (Temporal + Redis)
 - **Multi-Provider LLM Support** - OpenAI, Anthropic, Anthropic Vertex AI
 - **MCP Integration** - Connect external tools via Model Context Protocol
@@ -182,6 +185,7 @@ while (true) {
 | [Stream Events](docs/STREAM_EVENTS.md) | Event types and client parsing |
 | [Model Providers](docs/MODEL_PROVIDERS.md) | OpenAI, Anthropic, Vertex AI |
 | [MCP Integration](docs/MCP_INTEGRATION.md) | External tools (Zapier, etc.) |
+| [Framework Examples](docs/FRAMEWORK_EXAMPLES.md) | FastAPI, Flask, Django, Starlette, aiohttp |
 
 ## Model Providers
 
