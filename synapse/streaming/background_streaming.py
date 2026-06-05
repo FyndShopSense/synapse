@@ -33,6 +33,15 @@ import redis.asyncio as redis
 from synapse.chat.services import ThreadService
 from synapse.chat.schemas import CreateThreadRequest, CreateMessageRequest
 from synapse.core.logging import get_logger
+from synapse.core.exceptions import (
+    RedisURLMissingError,
+    RedisConnectionError,
+    TemporalHostMissingError,
+    TemporalConnectionError,
+    DatabaseURLMissingError,
+    ValidationError,
+    StreamingError,
+)
 from synapse.streaming.schemas import QuestionSchema, StreamEvent, StreamEventType, STREAM_TOKEN
 from synapse.streaming.temporal.client import StreamingWorkflowClient
 
@@ -79,15 +88,25 @@ class BackgroundStreamingService:
         self.thread_service = thread_service
         self.config = config
 
-        self.redis_url = config.get("redis_url", "redis://localhost:6379")
-        self.temporal_host = config.get("temporal_host", "localhost:7233")
+        # Validate required config
+        self.redis_url = config.get("redis_url")
+        if not self.redis_url:
+            raise RedisURLMissingError()
+
+        self.temporal_host = config.get("temporal_host")
+        if not self.temporal_host:
+            raise TemporalHostMissingError()
+
+        self.database_url = config.get("database_url")
+        if not self.database_url:
+            raise DatabaseURLMissingError()
+
         self.temporal_namespace = config.get("temporal_namespace", "default")
         self.task_queue = config.get("task_queue", "streaming-tasks")
         self.openai_api_key = config.get("openai_api_key")
         self.anthropic_api_key = config.get("anthropic_api_key")
         self.gcp_project_id = config.get("gcp_project_id")
         self.cloud_ml_region = config.get("cloud_ml_region")
-        self.database_url = config.get("database_url")
         self.stream_timeout = config.get("stream_timeout", self.DEFAULT_STREAM_TIMEOUT)
 
         self._workflow_client: Optional[StreamingWorkflowClient] = None

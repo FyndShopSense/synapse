@@ -186,6 +186,7 @@ while (true) {
 | [Model Providers](docs/MODEL_PROVIDERS.md) | OpenAI, Anthropic, Vertex AI |
 | [MCP Integration](docs/MCP_INTEGRATION.md) | External tools (Zapier, etc.) |
 | [Framework Examples](docs/FRAMEWORK_EXAMPLES.md) | FastAPI, Flask, Django, Starlette, aiohttp |
+| [Error Handling](docs/ERROR_HANDLING.md) | Exception hierarchy and custom handlers |
 
 ## Model Providers
 

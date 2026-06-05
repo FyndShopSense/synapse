@@ -11,6 +11,7 @@ from typing import Any, AsyncIterator, Dict, Optional
 from synapse.chat.services import ThreadService
 from synapse.chat.schemas import CreateMessageRequest, CreateThreadRequest
 from synapse.core.logging import get_logger
+from synapse.core.exceptions import SynapseError, wrap_llm_error, ErrorCode
 from synapse.streaming.agent_runner import AgentRunner, AgentRegistry
 from synapse.streaming.schemas import QuestionSchema, StreamEventType
 from synapse.streaming.utils import (
@@ -153,14 +154,29 @@ class DirectStreamingService:
                 thread_id=thread_id,
                 agent_name=question.agent_name or question.agent_type,
             )
+
+            # Convert to SynapseError if possible
+            if isinstance(e, SynapseError):
+                synapse_error = e
+            else:
+                synapse_error = wrap_llm_error(
+                    e,
+                    model_name=question.model or "unknown",
+                    provider=question.model_provider or "unknown"
+                )
+
             error_event = {
                 "type": "error",
-                "error": str(e),
-                "error_type": type(e).__name__,
-                "content": "An unexpected error occurred during streaming",
+                "name": synapse_error.code.value,
+                "content": synapse_error.message,
+                "details": synapse_error.details,
             }
             message_buffer.process_event(error_event)
-            yield format_error(str(e))
+            yield format_error(
+                synapse_error.message,
+                name=synapse_error.code.value,
+                details=synapse_error.details
+            )
 
             if not message_buffer.is_empty():
                 await self._create_assistant_message(

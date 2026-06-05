@@ -121,12 +121,22 @@ def format_assistant_message_created(message_id: str) -> str:
     })
 
 
-def format_error(error: str) -> str:
-    """Format error event."""
-    return format_with_token({
+def format_error(error: str, name: str = "UNKNOWN_ERROR", details: Dict[str, Any] = None) -> str:
+    """Format error event with error name/code.
+
+    Args:
+        error: Error message
+        name: Error code/name (e.g., "MODEL_NOT_FOUND")
+        details: Additional error details
+    """
+    event = {
         "type": "error",
+        "name": name,
         "content": error,
-    })
+    }
+    if details:
+        event["details"] = details
+    return format_with_token(event)
 
 
 class MessageBuffer:

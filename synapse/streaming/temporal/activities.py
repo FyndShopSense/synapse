@@ -12,6 +12,13 @@ from typing import Any, Dict, Optional, Type
 from temporalio import activity
 
 from synapse.core.logging import get_logger
+from synapse.core.exceptions import (
+    AgentNotFoundError,
+    OrchestratorNotFoundError,
+    AgentExecutionError,
+    wrap_llm_error,
+    SynapseError,
+)
 from synapse.streaming.schemas import STREAM_TOKEN
 
 logger = get_logger(__name__)
@@ -393,10 +400,23 @@ async def run_streaming_task(
 
         # Push error event
         try:
-            error_event = {
-                "type": StreamEventType.ERROR.value,
-                "content": str(e),
-            }
+            # Use SynapseError format if available
+            if isinstance(e, SynapseError):
+                error_event = {
+                    "type": StreamEventType.ERROR.value,
+                    "name": e.code.value,
+                    "content": e.message,
+                    "details": e.details,
+                }
+            else:
+                # Try to wrap LLM errors
+                wrapped = wrap_llm_error(e, model_name=model, provider=model_provider or "unknown")
+                error_event = {
+                    "type": StreamEventType.ERROR.value,
+                    "name": wrapped.code.value,
+                    "content": wrapped.message,
+                    "details": wrapped.details,
+                }
             formatted_error = f"{STREAM_TOKEN}: {json.dumps(error_event)}"
             await redis_client.xadd(
                 redis_stream_key,

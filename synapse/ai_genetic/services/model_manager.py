@@ -1,6 +1,14 @@
 from enum import Enum
 from typing import Any, Dict, Optional, Union
 
+from synapse.core.exceptions import (
+    ModelNotFoundError,
+    ModelProviderNotFoundError,
+    APIKeyMissingError,
+    ConfigMissingError,
+    ModelInitializationError,
+)
+
 # Lazy imports to avoid hard dependencies
 _ChatOpenAI = None
 _ChatAnthropic = None
@@ -174,9 +182,9 @@ class ModelManager:
             try:
                 return ModelProvider(provider)
             except ValueError:
-                valid = [p.value for p in ModelProvider]
-                raise ValueError(
-                    f"Invalid provider '{provider}'. Valid providers: {valid}"
+                raise ModelProviderNotFoundError(
+                    provider,
+                    supported_providers=[p.value for p in ModelProvider]
                 )
 
         # Auto-detect from known models
@@ -184,58 +192,56 @@ class ModelManager:
             return self.KNOWN_MODELS[model_name]
 
         # Unknown model without provider
-        raise ValueError(
-            f"Model '{model_name}' not in known models. "
-            f"Please specify provider explicitly: "
-            f"get_model('{model_name}', provider='openai'|'anthropic'|'anthropic-vertex')"
-        )
+        raise ModelNotFoundError(model_name)
 
     def _create_openai_model(self, model_name: str, **kwargs) -> Any:
         """Create OpenAI model instance."""
         if not self.openai_api_key:
-            raise ValueError("openai_api_key is required for OpenAI models")
+            raise APIKeyMissingError("openai", "OPENAI_API_KEY")
 
-        ChatOpenAI = _get_openai()
-        return ChatOpenAI(
-            model=model_name,
-            api_key=self.openai_api_key,
-            stream_options={"include_usage": True},
-            **kwargs
-        )
+        try:
+            ChatOpenAI = _get_openai()
+            return ChatOpenAI(
+                model=model_name,
+                api_key=self.openai_api_key,
+                stream_options={"include_usage": True},
+                **kwargs
+            )
+        except Exception as e:
+            raise ModelInitializationError(model_name, str(e), "openai")
 
     def _create_anthropic_model(self, model_name: str, **kwargs) -> Any:
         """Create Anthropic API model instance."""
         if not self.anthropic_api_key:
-            raise ValueError("anthropic_api_key is required for Anthropic models")
+            raise APIKeyMissingError("anthropic", "ANTHROPIC_API_KEY")
 
-        ChatAnthropic = _get_anthropic()
-        return ChatAnthropic(
-            model=model_name,
-            api_key=self.anthropic_api_key,
-            **kwargs
-        )
+        try:
+            ChatAnthropic = _get_anthropic()
+            return ChatAnthropic(
+                model=model_name,
+                api_key=self.anthropic_api_key,
+                **kwargs
+            )
+        except Exception as e:
+            raise ModelInitializationError(model_name, str(e), "anthropic")
 
     def _create_anthropic_vertex_model(self, model_name: str, **kwargs) -> Any:
         """Create Anthropic Vertex AI model instance."""
-        missing = []
         if not self.project_id:
-            missing.append("gcp_project_id")
+            raise ConfigMissingError("gcp_project_id", "GCP_PROJECT_ID")
         if not self.location:
-            missing.append("cloud_ml_region")
+            raise ConfigMissingError("cloud_ml_region", "CLOUD_ML_REGION")
 
-        if missing:
-            raise ValueError(
-                f"Missing required parameters for Anthropic Vertex model: {', '.join(missing)}. "
-                f"Both 'gcp_project_id' and 'cloud_ml_region' must be provided."
+        try:
+            ChatAnthropicVertex = _get_anthropic_vertex()
+            return ChatAnthropicVertex(
+                project=self.project_id,
+                location=self.location,
+                model_name=model_name,
+                **kwargs
             )
-
-        ChatAnthropicVertex = _get_anthropic_vertex()
-        return ChatAnthropicVertex(
-            project=self.project_id,
-            location=self.location,
-            model_name=model_name,
-            **kwargs
-        )
+        except Exception as e:
+            raise ModelInitializationError(model_name, str(e), "anthropic-vertex")
 
     def list_models(self) -> Dict[str, list]:
         """List all known models by provider."""
