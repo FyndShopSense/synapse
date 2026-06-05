@@ -174,12 +174,66 @@ Emitted when streaming is complete.
 
 ### error
 
-Emitted when an error occurs.
+Emitted when an error occurs. Includes error `name` (code) for programmatic handling.
 
 ```json
 {
   "type": "error",
-  "content": "Failed to connect to OpenAI API"
+  "name": "MODEL_NOT_FOUND",
+  "content": "Model 'gpt-99' not found for provider 'openai'. Please check the model name or specify model_provider explicitly.",
+  "details": {
+    "model_name": "gpt-99",
+    "provider": "openai"
+  }
+}
+```
+
+#### Error Names (Codes)
+
+| Error Name | Description |
+|------------|-------------|
+| `MODEL_NOT_FOUND` | Model doesn't exist or no access |
+| `MODEL_PROVIDER_NOT_FOUND` | Invalid provider specified |
+| `API_KEY_MISSING` | Required API key not configured |
+| `API_KEY_INVALID` | API key is invalid or expired |
+| `API_KEY_RATE_LIMITED` | API key hit rate limits |
+| `LLM_CONTEXT_LENGTH_EXCEEDED` | Input too long for model |
+| `LLM_RATE_LIMITED` | LLM provider rate limit |
+| `LLM_TIMEOUT` | Request timed out |
+| `LLM_CONTENT_FILTER` | Content blocked by safety filter |
+| `AGENT_NOT_FOUND` | Specified agent doesn't exist |
+| `REDIS_UNAVAILABLE` | Redis server unavailable |
+| `TEMPORAL_UNAVAILABLE` | Temporal server unavailable |
+| `VALIDATION_ERROR` | Invalid request payload |
+| `CONFIG_MISSING` | Required config not set |
+| `MCP_CONNECTION_ERROR` | MCP server connection failed |
+| `STREAMING_ERROR` | Generic streaming error |
+| `UNKNOWN_ERROR` | Unclassified error |
+
+#### Handling Errors in JavaScript
+
+```javascript
+for await (const event of parseStream(response)) {
+    if (event.type === "error") {
+        switch (event.name) {
+            case "MODEL_NOT_FOUND":
+                showError(`Model not found: ${event.details?.model_name}`);
+                break;
+            case "API_KEY_INVALID":
+            case "API_KEY_MISSING":
+                showError("Please check your API key configuration");
+                break;
+            case "LLM_RATE_LIMITED":
+            case "API_KEY_RATE_LIMITED":
+                showError("Rate limited. Please try again later.");
+                break;
+            case "LLM_CONTEXT_LENGTH_EXCEEDED":
+                showError("Message too long. Please shorten your input.");
+                break;
+            default:
+                showError(event.content);
+        }
+    }
 }
 ```
 

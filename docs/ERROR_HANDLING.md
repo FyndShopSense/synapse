@@ -243,7 +243,7 @@ except Exception as e:
 
 ## Wrapping LLM Provider Errors
 
-Use `wrap_llm_error` to convert provider-specific errors:
+Use `wrap_llm_error` to convert provider-specific errors from OpenAI, Anthropic, and Vertex AI:
 
 ```python
 from synapse.core import wrap_llm_error
@@ -251,9 +251,82 @@ from synapse.core import wrap_llm_error
 try:
     response = await openai_client.chat(...)
 except Exception as e:
-    # Converts OpenAI errors to Synapse errors
+    # Converts OpenAI/Anthropic/Vertex errors to Synapse errors
     synapse_error = wrap_llm_error(e, model_name="gpt-4o", provider="openai")
     raise synapse_error
+```
+
+### Supported SDK Exception Types
+
+The function first checks the exception **type name** (most reliable):
+
+| SDK Exception Type | Synapse Error |
+|--------------------|---------------|
+| `NotFoundError` | `ModelNotFoundError` |
+| `RateLimitError` | `LLMRateLimitedError` |
+| `AuthenticationError` | `APIKeyInvalidError` |
+| `PermissionDeniedError` | `APIKeyInvalidError` |
+| `APITimeoutError` | `LLMTimeoutError` |
+| `BadRequestError` | `LLMInvalidRequestError` |
+| `ContentFilterFinishReasonError` | `ContentFilterError` |
+| `LengthFinishReasonError` | `ContextLengthExceededError` |
+
+### Error Message Pattern Matching
+
+If the exception type doesn't match, it falls back to message pattern matching:
+
+| Pattern | Synapse Error |
+|---------|---------------|
+| "rate limit", "429", "resource exhausted" | `LLMRateLimitedError` |
+| "context length", "token limit", "max_tokens" | `ContextLengthExceededError` |
+| "api key", "authentication", "401", "403" | `APIKeyInvalidError` |
+| "invalid x-api-key", "permission denied" | `APIKeyInvalidError` |
+| "content filter", "safety", "blocked" | `ContentFilterError` |
+| "timeout", "deadline exceeded" | `LLMTimeoutError` |
+| "not found", "does not exist", "404" | `ModelNotFoundError` |
+| "invalid model", "unknown model" | `ModelNotFoundError` |
+| "Publisher Model...was not found" (Vertex AI) | `ModelNotFoundError` |
+| "invalid request", "400" | `LLMInvalidRequestError` |
+
+### Provider-Specific Examples
+
+**OpenAI:**
+```python
+# openai.NotFoundError -> ModelNotFoundError
+# "The model `gpt-99` does not exist" -> ModelNotFoundError
+
+# openai.RateLimitError -> LLMRateLimitedError
+# openai.AuthenticationError -> APIKeyInvalidError
+```
+
+**Anthropic:**
+```python
+# anthropic.NotFoundError -> ModelNotFoundError
+# anthropic.RateLimitError -> LLMRateLimitedError
+# anthropic.AuthenticationError -> APIKeyInvalidError
+# "invalid x-api-key" -> APIKeyInvalidError
+```
+
+**Anthropic Vertex AI:**
+```python
+# NotFoundError with "Publisher Model...was not found" -> ModelNotFoundError
+# "permission denied" -> APIKeyInvalidError
+# "resource exhausted" -> LLMRateLimitedError
+```
+
+### Automatic Detection
+
+Synapse automatically wraps errors in streaming - you don't need to call `wrap_llm_error` manually:
+
+```python
+# Errors are automatically wrapped and streamed as:
+{
+    "type": "error",
+    "name": "MODEL_NOT_FOUND",
+    "content": "Model 'gpt-99' not found for provider 'openai'...",
+    "details": {"model_name": "gpt-99", "provider": "openai"}
+}
+```
 
 # Automatically detects:
 # - Rate limit errors -> LLMRateLimitedError
