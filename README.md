@@ -16,13 +16,38 @@ A plug-and-play AI chat service library with thread management, multi-provider L
 
 ## Installation
 
+Install directly from GitHub (not yet published on PyPI):
+
 ```bash
-pip install synapse
+# Using pip with SSH
+pip install git+ssh://git@github.com/FyndShopSense/synapse.git
+
+# Using pip with HTTPS
+pip install git+https://github.com/FyndShopSense/synapse.git
+
+# Specific branch or tag
+pip install git+ssh://git@github.com/FyndShopSense/synapse.git@main
+pip install git+ssh://git@github.com/FyndShopSense/synapse.git@v0.1.0
 ```
 
 Or with Poetry:
 ```bash
-poetry add synapse
+# Using SSH
+poetry add git+ssh://git@github.com/FyndShopSense/synapse.git
+
+# Using HTTPS
+poetry add git+https://github.com/FyndShopSense/synapse.git
+```
+
+Or add to `requirements.txt`:
+```
+synapse @ git+ssh://git@github.com/FyndShopSense/synapse.git
+```
+
+Or add to `pyproject.toml`:
+```toml
+[tool.poetry.dependencies]
+synapse = { git = "ssh://git@github.com/FyndShopSense/synapse.git", branch = "main" }
 ```
 
 ## Choose Your Streaming Approach
